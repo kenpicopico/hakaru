@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { COLOR_PALETTE } from '../utils/color'
+import { COLOR_PALETTE, pickProjectColor } from '../utils/color'
 import { useSegments } from "../hooks/useSegments";
 import { deleteSegments } from "../utils/storage";
 
@@ -15,7 +15,7 @@ export type ProjectContextType = {
     addProject : (name:string,clientId:number,color:string) => void
     renameProject : (id:number,name:string) => void
     deleteProject : (ids:number[]) => void
-    changeProjectColor : (clientId:number, colors: readonly string[]) => void
+    changeProjectColor : (clientId:number, clientColor:string) => void
     updateProjectColor: (projectId:number, color:string) => void
 }
 
@@ -56,12 +56,15 @@ export function ProjectProvider({children}:ProjectProviderProps){
         deleteSegments(deleteSegmentsIds)
     }
 
-    const changeProjectColor = (clientId:number, colors: readonly string[]) => {
+    // クライアントの色が変わったときに、配下の案件の色を新しい系統で振り直す
+    const changeProjectColor = (clientId:number, clientColor:string) => {
         setProjects(prev => {
-            const ids = projects.filter(p => p.clientId === clientId).map(p => p.id)
+            const assigned: string[] = []
             return prev.map(p => {
-                const index = ids.indexOf(p.id)
-                return index === -1 ? p : {...p, color : colors[index]}
+                if(p.clientId !== clientId) return p
+                const color = pickProjectColor(clientColor, assigned)
+                assigned.push(color)
+                return {...p, color}
             })
         })
     }

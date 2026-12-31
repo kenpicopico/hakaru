@@ -5,10 +5,10 @@ import { useProjectContext } from "../../../contexts/ProjectContext"
 import { useSelectionContext } from '../../../contexts/SelectionContext'
 import { useEffect, useState, useRef } from 'react'
 import { DeleteConfirmModal } from './DeleteConfirmModal/DeleteConfirmModal'
-import { getProjectColors,findUnusedColor } from '../../../utils/color'
 import { WarningPopup } from '../../common/WarningPopup'
-import { COLOR_PALETTE } from '../../../utils/color'
+import { COLOR_PALETTE, pickProjectColor } from '../../../utils/color'
 import { ColorPalette } from '../../common/ColorPalette'
+import { GradientPicker } from '../../common/GradientPicker'
 import { useTrackingDisplay } from '../../../hooks/useTrackingDisplay'
 import { formatElapsedTime } from '../../../utils/time'
 import { useTrackingContext } from '../../../contexts/TrackingContext'
@@ -25,12 +25,15 @@ export type DeleteTarget =
     | { type : 'project', id : number, name : string}
     | null
 
-type SidebarWarning = 'CLIENT_LIMIT' | 'PROJECT_LIMIT' | 'WARNING_TRACKING_ACTIVE_DELETE'
+type SidebarWarning = 'CLIENT_LIMIT' | 'WARNING_TRACKING_ACTIVE_DELETE'
 const SIDEBAR_WARNING_MESSAGES: Record<SidebarWarning, string> = {
     CLIENT_LIMIT: '※クライアントは6件まで登録できます。',
-    PROJECT_LIMIT: '※案件は1クライアントにつき8件まで登録できます。',
     WARNING_TRACKING_ACTIVE_DELETE : '※削除を行う前にトラッキングを終了してください。'
 }
+
+// ピッカーを画面内に収めるための、おおよその高さと余白（px）
+const PICKER_HEIGHT = 275
+const PICKER_MARGIN = 8
 
 export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProjectId}:SidebarProps){
     const { clients, addClient, renameClient, deleteClient, changeClientColor } = useClientContext()
@@ -48,8 +51,11 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
     const projectInputRef = useRef<HTMLInputElement>(null)
     const [ deleteTarget, setDeleteTarget ] = useState<DeleteTarget>(null)
     const [ warning, setWarning ] = useState<SidebarWarning | null>(null)
+    // 案件ごとの「1つ前の色」。「元に戻す」で今の色と入れ替える（ピッカーを閉じても残る）
+    const [ previousColors, setPreviousColors ] = useState<Record<number, string>>({})
+    // baseColor はピッカーを開いた時点（または元に戻した時点）の色。次に色を変えると「1つ前の色」になる
+    const [ picker, setPicker ] = useState<{ projectId:number, baseColor:string, left:number, top:number } | null>(null)
     const [ openPaletteClientId, setOpenPaletteClientId] = useState<number | null>(null)
-    const [ openPaletteProjectId, setOpenPaletteProjectId ] = useState<number | null>(null)
 
 
     const handleAddClient = () => {
@@ -72,30 +78,51 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
         handleAddProject(added.id, added.color)
     }
 
-    const handleAddProject = (id:number, color:string) => {
-        const alphabets = [ 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z']
+    const handleAddProject = (id:number, clientColor:string) => {
+        const alphabets = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
+        // 案件A〜案件Z を使い切ったら、案件A2〜案件Z2、案件A3… と続ける
         let newProjectName = ''
-        for(let i = 0; i < alphabets.length; i++){
-            const candidateName = `案件${alphabets[i]}`
-            const exists = projects.find((project) => project.name === candidateName)
-            if(!exists){
+        for(let i = 0; newProjectName === ''; i++){
+            const round = Math.floor(i / alphabets.length) + 1
+            const candidateName = `案件${alphabets[i % alphabets.length]}${round === 1 ? '' : round}`
+            if(!projects.some((project) => project.name === candidateName)){
                 newProjectName = candidateName
-                break
             }
         }
 
-        const paletteProjects = getProjectColors(color)
-        if (paletteProjects === undefined) return
-
         const usedColors = projects.filter(p => p.clientId === id).map(p => p.color)
-        const newColor = findUnusedColor(paletteProjects, usedColors)
-        if (newColor === undefined) { 
-            setWarning('PROJECT_LIMIT')
-            return 
-        }
+        addProject(newProjectName,id,pickProjectColor(clientColor, usedColors))
+    }
 
-        addProject(newProjectName,id,newColor)
+    const handleTogglePicker = (id:number, color:string, target:HTMLElement) => {
+        setOpenPaletteClientId(null)
+        if(picker?.projectId === id){
+            setPicker(null)
+            return
+        }
+        // 下に入りきらないときは、色の丸の上側に出す
+        const rect = target.getBoundingClientRect()
+        const below = rect.bottom + PICKER_MARGIN
+        const top = below + PICKER_HEIGHT <= window.innerHeight
+            ? below
+            : Math.max(PICKER_MARGIN, rect.top - PICKER_MARGIN - PICKER_HEIGHT)
+        setPicker({ projectId : id, baseColor : color, left : rect.left, top })
+    }
+
+    // ドラッグ中は何度も呼ばれるので、直前の色ではなく baseColor を「1つ前の色」にする
+    const handleChangeProjectColor = (id:number, baseColor:string, color:string) => {
+        setPreviousColors(prev => ({...prev, [id]: baseColor}))
+        updateProjectColor(id,color)
+    }
+
+    // 今の色と1つ前の色を入れ替える。もう一度押すと、戻す前の色になる
+    const handleUndoProjectColor = (id:number, currentColor:string) => {
+        const previousColor = previousColors[id]
+        if(previousColor === undefined) return
+        updateProjectColor(id,previousColor)
+        setPreviousColors(prev => ({...prev, [id]: currentColor}))
+        setPicker(prev => prev && {...prev, baseColor : previousColor})
     }
 
     const handleToggleProjectId = (clientProjectId:number) => {
@@ -186,27 +213,29 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
 
     const handleTogglePalette = (id:number) => {
         setOpenPaletteClientId(openPaletteClientId === id ? null : id)
-        setOpenPaletteProjectId(null)
+        setPicker(null)
     }
     const clientPalette = COLOR_PALETTE.map(cp => cp.client)
 
-    const handleToggleProjectPalette = (id:number) => {
-        setOpenPaletteProjectId(openPaletteProjectId === id ? null : id)
-        setOpenPaletteClientId(null)
-    }
-    
     useEffect(() => {
         const handleOutside = (e:MouseEvent) => {
             const target = e.target as HTMLElement
             if(target.closest('.js-palette')) return
-            setOpenPaletteProjectId(null)
             setOpenPaletteClientId(null)
+            setPicker(null)
+        }
+        const handleEscape = (e:KeyboardEvent) => {
+            if(e.key === 'Escape') setPicker(null)
         }
         document.addEventListener('mousedown', handleOutside)
+        document.addEventListener('keydown', handleEscape)
         return () => {
             document.removeEventListener('mousedown', handleOutside)
+            document.removeEventListener('keydown', handleEscape)
         }
     },[])
+
+    const pickerProject = projects.find(p => p.id === picker?.projectId)
 
     return (
         <div className="p-sidebar">
@@ -217,7 +246,6 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                 {clients.map((client) => {
                     const clientsProjects = projects.filter((project) => project.clientId === client.id)
                     const otherClientColors = clients.filter(c => c.id !== client.id).map(c => c.color)
-                    const projectPalette = getProjectColors(client.color)
                     return (
                         <div key={client.id}>
                             <p className={`p-sidebar__client-name ${ editingClientId === client.id ? 'is-edit' : ''}`}>
@@ -230,10 +258,12 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                                         color={client.color} 
                                         otherColors={otherClientColors} 
                                         onSelect={(color) => {
-                                            const projectColors = getProjectColors(color)
-                                            if(projectColors === undefined) return
                                             changeClientColor(client.id,color)
-                                            changeProjectColor(client.id,projectColors)
+                                            changeProjectColor(client.id,color)
+                                            // 前の系統の色に戻らないよう、配下の案件の「1つ前の色」は消す
+                                            setPreviousColors(prev => Object.fromEntries(
+                                                Object.entries(prev).filter(([id]) => !clientsProjects.some(p => p.id === Number(id)))
+                                            ))
                                             setOpenPaletteClientId(null)
                                         }} 
                                     />
@@ -280,7 +310,6 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                             </p>
                             <div className='p-sidebar__projects'>
                                 {clientsProjects.map((clientProject) => {
-                                    const otherProjectColors = clientsProjects.filter(p => p.id !== clientProject.id).map(p => p.color)
                                     return (
                                         <div key={clientProject.id} className='p-sidebar__project'>
                                             <button 
@@ -295,8 +324,8 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                                                     className='color js-palette'
                                                     style={{background : clientProject.color}}
                                                     onClick={(e) => {
-                                                        handleToggleProjectPalette(clientProject.id)
                                                         e.stopPropagation()
+                                                        handleTogglePicker(clientProject.id,clientProject.color,e.currentTarget)
                                                     }}
                                                 />
                                                 {editingProjectId === clientProject.id ? (
@@ -349,16 +378,6 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                                                     </button>
                                                 </div>
                                             </button>
-                                            {openPaletteProjectId === clientProject.id && (
-                                                <ColorPalette 
-                                                    palette={projectPalette} 
-                                                    color={clientProject.color} otherColors={otherProjectColors} 
-                                                    onSelect={(color) => {
-                                                        updateProjectColor(clientProject.id,color)
-                                                        setOpenPaletteProjectId(null)
-                                                    }} 
-                                                />
-                                            )}
                                         </div>
                                     )
                                 })}
@@ -399,6 +418,17 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                 </div>
             )}
             
+            { picker && pickerProject && (
+                <GradientPicker
+                    key={pickerProject.id}
+                    color={pickerProject.color}
+                    previousColor={previousColors[pickerProject.id]}
+                    style={{ left : picker.left, top : picker.top }}
+                    onChange={(color) => handleChangeProjectColor(pickerProject.id,picker.baseColor,color)}
+                    onUndo={() => handleUndoProjectColor(pickerProject.id,pickerProject.color)}
+                />
+            )}
+
             { deleteTarget && (
                 <DeleteConfirmModal 
                     deleteTarget={deleteTarget} 

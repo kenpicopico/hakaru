@@ -1,0 +1,104 @@
+@use "../../global" as *;
+
+.c-picker{
+    width: 220px;
+    padding: 12px;
+    position: fixed;
+    background: $content-gray;
+    border: 1px solid $gray41;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    z-index: 20;
+    &__area{
+        width: 100%;
+        height: 130px;
+        position: relative;
+        background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+        border-radius: 4px;
+        cursor: crosshair;
+        touch-action: none;
+    }
+    &__thumb{
+        width: 14px;
+        height: 14px;
+        position: absolute;
+        transform: translate(-50%,-50%);
+        border: 2px solid white;
+        border-radius: 100px;
+        box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+        pointer-events: none;
+    }
+    &__hue{
+        width: 100%;
+        height: 12px;
+        margin: 12px 0 0;
+        display: block;
+        appearance: none;
+        background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+        border-radius: 100px;
+        cursor: pointer;
+        &::-webkit-slider-thumb{
+            width: 16px;
+            height: 16px;
+            appearance: none;
+            background: white;
+            border: 1px solid $gray41;
+            border-radius: 100px;
+        }
+    }
+    &__row{
+        margin-top: 12px;
+        display: flex;
+        align-items: center;
+        column-gap: 8px;
+    }
+    &__preview{
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+        display: block;
+        border-radius: 100px;
+    }
+    &__hex{
+        width: 0;
+        height: 28px;
+        padding: 0 8px;
+        flex: 1;
+        font-family: "Roboto", sans-serif;
+        font-size: 13px;
+        color: $button-white;
+        background: $base-black;
+        border: 1px solid $gray41;
+        border-radius: 4px;
+    }
+    &__button{
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+        color: $button-white;
+        background: $selected-gray;
+        border-radius: 4px;
+        &:hover{
+            background: $icon-hover-gray;
+        }
+    }
+    &__undo{
+        width: 100%;
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        column-gap: 6px;
+        img{
+            width: 16px;
+        }
+        &:disabled{
+            opacity: 0.4;
+            cursor: default;
+            &:hover{
+                opacity: 0.4;
+                background: $selected-gray;
+            }
+        }
+    }
+}
