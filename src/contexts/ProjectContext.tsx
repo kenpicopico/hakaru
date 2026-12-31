@@ -8,6 +8,8 @@ export type Project = {
     name : string
     clientId : number
     color : string
+    // 完了した案件（サイドバーでは折りたたみ、小窓には出さない）。以前のデータには無いので省略可
+    isCompleted? : boolean
 }
 
 export type ProjectContextType = {
@@ -17,6 +19,7 @@ export type ProjectContextType = {
     deleteProject : (ids:number[]) => void
     changeProjectColor : (clientId:number, clientColor:string) => void
     updateProjectColor: (projectId:number, color:string) => void
+    setProjectCompleted : (projectId:number, isCompleted:boolean) => void
 }
 
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined)
@@ -75,6 +78,12 @@ export function ProjectProvider({children}:ProjectProviderProps){
         )))
     }
 
+    const setProjectCompleted = (projectId:number, isCompleted:boolean) => {
+        setProjects(prev => prev.map(project => (
+            project.id === projectId ? {...project, isCompleted} : project
+        )))
+    }
+
     useEffect(() => {
         const loadProjects = async () => {
             const result = await chrome.storage.local.get('projects')
@@ -94,7 +103,7 @@ export function ProjectProvider({children}:ProjectProviderProps){
     },[projects,isLoaded])
 
     return (
-        <ProjectContext.Provider value={{projects, addProject, renameProject, deleteProject, changeProjectColor, updateProjectColor}}>
+        <ProjectContext.Provider value={{projects, addProject, renameProject, deleteProject, changeProjectColor, updateProjectColor, setProjectCompleted}}>
             {children}
         </ProjectContext.Provider>
     )

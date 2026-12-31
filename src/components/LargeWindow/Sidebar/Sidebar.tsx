@@ -1,7 +1,7 @@
 import './Sidebar.scss'
 import { type ActiveTab } from '../LargeWindow'
 import { useClientContext } from '../../../contexts/ClientContext'
-import { useProjectContext } from "../../../contexts/ProjectContext"
+import { useProjectContext, type Project } from "../../../contexts/ProjectContext"
 import { useSelectionContext } from '../../../contexts/SelectionContext'
 import { useEffect, useState, useRef } from 'react'
 import { DeleteConfirmModal } from './DeleteConfirmModal/DeleteConfirmModal'
@@ -25,10 +25,12 @@ export type DeleteTarget =
     | { type : 'project', id : number, name : string}
     | null
 
-type SidebarWarning = 'CLIENT_LIMIT' | 'WARNING_TRACKING_ACTIVE_DELETE'
+type SidebarWarning = 'CLIENT_LIMIT' | 'WARNING_TRACKING_ACTIVE_DELETE' | 'WARNING_TRACKING_ACTIVE_COMPLETE' | 'LAST_ACTIVE_PROJECT'
 const SIDEBAR_WARNING_MESSAGES: Record<SidebarWarning, string> = {
     CLIENT_LIMIT: '※クライアントは6件まで登録できます。',
-    WARNING_TRACKING_ACTIVE_DELETE : '※削除を行う前にトラッキングを終了してください。'
+    WARNING_TRACKING_ACTIVE_DELETE : '※削除を行う前にトラッキングを終了してください。',
+    WARNING_TRACKING_ACTIVE_COMPLETE : '※完了にする前にトラッキングを終了してください。',
+    LAST_ACTIVE_PROJECT : '※進行中の案件が1件だけのため、完了にできません。'
 }
 
 // ピッカーを画面内に収めるための、おおよその高さと余白（px）
@@ -37,7 +39,7 @@ const PICKER_MARGIN = 8
 
 export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProjectId}:SidebarProps){
     const { clients, addClient, renameClient, deleteClient, changeClientColor } = useClientContext()
-    const { projects, addProject, renameProject, deleteProject, changeProjectColor, updateProjectColor } = useProjectContext()
+    const { projects, addProject, renameProject, deleteProject, changeProjectColor, updateProjectColor, setProjectCompleted } = useProjectContext()
     const { projectId, selectProject } = useSelectionContext()
     const { statusLabel, statusClass, buttonLabel, buttonIcon, buttonAction, showWarning, elapsedSeconds } = useTrackingDisplay()
     const { currentSegment, startTracking } = useTrackingContext()
@@ -55,6 +57,8 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
     const [ previousColors, setPreviousColors ] = useState<Record<number, string>>({})
     // baseColor はピッカーを開いた時点（または元に戻した時点）の色。次に色を変えると「1つ前の色」になる
     const [ picker, setPicker ] = useState<{ projectId:number, baseColor:string, left:number, top:number } | null>(null)
+    // 「完了した案件」を開いているクライアントのID（最初はすべて閉じておく）
+    const [ openCompletedClientIds, setOpenCompletedClientIds ] = useState<number[]>([])
     const [ openPaletteClientId, setOpenPaletteClientId] = useState<number | null>(null)
 
 
@@ -123,6 +127,30 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
         updateProjectColor(id,previousColor)
         setPreviousColors(prev => ({...prev, [id]: currentColor}))
         setPicker(prev => prev && {...prev, baseColor : previousColor})
+    }
+
+    const handleToggleCompleted = (clientId:number) => {
+        setOpenCompletedClientIds(prev => (
+            prev.includes(clientId) ? prev.filter(id => id !== clientId) : [...prev, clientId]
+        ))
+    }
+
+    const handleToggleProjectCompleted = (project:Project) => {
+        if(project.isCompleted){
+            setProjectCompleted(project.id,false)
+            return
+        }
+        // アイドル中も currentSegment に案件が残っているので、null のときだけ完了にできる
+        if(currentSegment !== null){
+            setWarning('WARNING_TRACKING_ACTIVE_COMPLETE')
+            return
+        }
+        // START する対象がなくならないよう、進行中の案件を最低1件は残す
+        if(projects.filter(p => !p.isCompleted).length <= 1){
+            setWarning('LAST_ACTIVE_PROJECT')
+            return
+        }
+        setProjectCompleted(project.id,true)
     }
 
     const handleToggleProjectId = (clientProjectId:number) => {
@@ -235,6 +263,87 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
         }
     },[])
 
+    // 案件の行。進行中の一覧と「完了した案件」の中の両方で使う
+    const renderProject = (clientProject:Project) => (
+        <div key={clientProject.id} className={`p-sidebar__project ${ clientProject.isCompleted ? 'is-completed' : ''}`}>
+            <button 
+                onClick={() => handleToggleProjectId(clientProject.id)} className={`btn ${ clientProject.id === viewingProjectId && activeTab === 'projectDetail' ? 'is-selected' : '' } ${ editingProjectId === clientProject.id ? 'is-edit' : ''}`}
+            >
+                <img
+                    style={{ visibility : clientProject.id === projectId ? 'visible' : 'hidden'}}
+                    className='pin'
+                    src='./images/icon_pin.svg'
+                />
+                <span
+                    className='color js-palette'
+                    style={{background : clientProject.color}}
+                    onClick={(e) => {
+                        e.stopPropagation()
+                        handleTogglePicker(clientProject.id,clientProject.color,e.currentTarget)
+                    }}
+                />
+                {editingProjectId === clientProject.id ? (
+                    <input
+                        className='name'
+                        type="text"
+                        ref={projectInputRef}
+                        value={newProjectName}
+                        onChange={(e) => setNewProjectName(e.target.value)}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                            if(!isComposing && e.key === 'Enter'){
+                                handleConfirmProjectRename()
+                            }
+                        }}
+                        onCompositionStart={() => setIsComposing(true)}
+                        onCompositionEnd={() => setIsComposing(false)}
+                    />
+                ): (
+                    <span className='name' onDoubleClick={(e) => handleStartEditProject(e,clientProject.id,clientProject.name)}>{clientProject.name}</span>
+                )}
+                <div className='p-sidebar__project-edits'>
+                    {!clientProject.isCompleted && clientProject.id !== projectId && (
+                        <button 
+                            className='c-tooltip' 
+                            data-tooltip="デフォルトに設定" 
+                            onClick={(e) => {
+                                e.stopPropagation()
+                                selectProject(clientProject.id)
+                                if(currentSegment !== null){
+                                    startTracking(clientProject.id)
+                                }
+                            }}>
+                            <img src="./images/icon_pin.svg" alt="" />
+                        </button>
+                    )}
+                    <button
+                        className='c-tooltip'
+                        data-tooltip={clientProject.isCompleted ? '進行中に戻す' : '完了にする'}
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            handleToggleProjectCompleted(clientProject)
+                        }}>
+                        <img src={clientProject.isCompleted ? './images/icon_undo.svg' : './images/icon_complete.svg'} alt="" />
+                    </button>
+                    <button className='c-tooltip' data-tooltip="名前の編集" onClick={(e) =>handleStartEditProject(e,clientProject.id,clientProject.name)}><img src="./images/icon_edit.svg" alt="" /></button>
+                    <button 
+                        className='c-tooltip' 
+                        data-tooltip="削除" 
+                        onClick={() => {
+                            // アイドル中も currentSegment に案件が残っているので、null のときだけ削除できる
+                            if(currentSegment === null){
+                                setDeleteTarget({ type : 'project', id : clientProject.id, name : clientProject.name })
+                            } else {
+                                setWarning('WARNING_TRACKING_ACTIVE_DELETE')
+                            }
+                        }}>
+                        <img src="./images/icon_delete_white.svg" alt="" />
+                    </button>
+                </div>
+            </button>
+        </div>
+    )
+
     const pickerProject = projects.find(p => p.id === picker?.projectId)
 
     return (
@@ -245,6 +354,9 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
             <div className='p-sidebar__clients'>
                 {clients.map((client) => {
                     const clientsProjects = projects.filter((project) => project.clientId === client.id)
+                    const activeProjects = clientsProjects.filter(p => !p.isCompleted)
+                    const completedProjects = clientsProjects.filter(p => p.isCompleted)
+                    const isCompletedOpen = openCompletedClientIds.includes(client.id)
                     const otherClientColors = clients.filter(c => c.id !== client.id).map(c => c.color)
                     return (
                         <div key={client.id}>
@@ -309,78 +421,18 @@ export function Sidebar({activeTab,setActiveTab,viewingProjectId,setViewingProje
                                 </div>
                             </p>
                             <div className='p-sidebar__projects'>
-                                {clientsProjects.map((clientProject) => {
-                                    return (
-                                        <div key={clientProject.id} className='p-sidebar__project'>
-                                            <button 
-                                                onClick={() => handleToggleProjectId(clientProject.id)} className={`btn ${ clientProject.id === viewingProjectId && activeTab === 'projectDetail' ? 'is-selected' : '' } ${ editingProjectId === clientProject.id ? 'is-edit' : ''}`}
-                                            >
-                                                <img
-                                                    style={{ visibility : clientProject.id === projectId ? 'visible' : 'hidden'}}
-                                                    className='pin'
-                                                    src='./images/icon_pin.svg'
-                                                />
-                                                <span
-                                                    className='color js-palette'
-                                                    style={{background : clientProject.color}}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation()
-                                                        handleTogglePicker(clientProject.id,clientProject.color,e.currentTarget)
-                                                    }}
-                                                />
-                                                {editingProjectId === clientProject.id ? (
-                                                    <input
-                                                        className='name'
-                                                        type="text"
-                                                        ref={projectInputRef}
-                                                        value={newProjectName}
-                                                        onChange={(e) => setNewProjectName(e.target.value)}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                        onKeyDown={(e) => {
-                                                            if(!isComposing && e.key === 'Enter'){
-                                                                handleConfirmProjectRename()
-                                                            }
-                                                        }}
-                                                        onCompositionStart={() => setIsComposing(true)}
-                                                        onCompositionEnd={() => setIsComposing(false)}
-                                                    />
-                                                ): (
-                                                    <span className='name' onDoubleClick={(e) => handleStartEditProject(e,clientProject.id,clientProject.name)}>{clientProject.name}</span>
-                                                )}
-                                                <div className='p-sidebar__project-edits'>
-                                                    {clientProject.id !== projectId && (
-                                                        <button 
-                                                            className='c-tooltip' 
-                                                            data-tooltip="デフォルトに設定" 
-                                                            onClick={(e) => {
-                                                                e.stopPropagation()
-                                                                selectProject(clientProject.id)
-                                                                if(currentSegment !== null){
-                                                                    startTracking(clientProject.id)
-                                                                }
-                                                            }}>
-                                                            <img src="./images/icon_pin.svg" alt="" />
-                                                        </button>
-                                                    )}
-                                                    <button className='c-tooltip' data-tooltip="名前の編集" onClick={(e) =>handleStartEditProject(e,clientProject.id,clientProject.name)}><img src="./images/icon_edit.svg" alt="" /></button>
-                                                    <button 
-                                                        className='c-tooltip' 
-                                                        data-tooltip="削除" 
-                                                        onClick={() => {
-                                                            // アイドル中も currentSegment に案件が残っているので、null のときだけ削除できる
-                                                            if(currentSegment === null){
-                                                                setDeleteTarget({ type : 'project', id : clientProject.id, name : clientProject.name })
-                                                            } else {
-                                                                setWarning('WARNING_TRACKING_ACTIVE_DELETE')
-                                                            }
-                                                        }}>
-                                                        <img src="./images/icon_delete_white.svg" alt="" />
-                                                    </button>
-                                                </div>
-                                            </button>
-                                        </div>
-                                    )
-                                })}
+                                {activeProjects.map(renderProject)}
+                                {completedProjects.length > 0 && (
+                                    <button
+                                        className='p-sidebar__completed-toggle'
+                                        aria-expanded={isCompletedOpen}
+                                        onClick={() => handleToggleCompleted(client.id)}
+                                    >
+                                        <span className={`arrow ${isCompletedOpen ? 'is-open' : ''}`}>▾</span>
+                                        完了した案件（{completedProjects.length}）
+                                    </button>
+                                )}
+                                {isCompletedOpen && completedProjects.map(renderProject)}
                             </div>
                         </div>
                     )

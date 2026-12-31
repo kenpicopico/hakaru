@@ -96,14 +96,15 @@ const isValidClients = (value:unknown):value is BackupClient[] => {
     ))
 }
 
-type BackupProject = { id: number, name: string, clientId: number, color: string }
+type BackupProject = { id: number, name: string, clientId: number, color: string, isCompleted?: boolean }
 const isValidProjects = (value:unknown): value is BackupProject[] => {
     return Array.isArray(value) && value.every(p => (
         isPlainObject(p) &&
         Number.isFinite(p.id) &&
         typeof p.name === 'string' &&
         Number.isFinite(p.clientId) &&
-        typeof p.color === 'string'
+        typeof p.color === 'string' &&
+        (p.isCompleted === undefined || typeof p.isCompleted === 'boolean')
     ))
 }
 

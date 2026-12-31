@@ -51,7 +51,8 @@ export const DayRecords = ({date}:DayRecordsProps) => {
     const handleClientChange = (segmentId:number, clientId:number, currentClientId:number | undefined) => {
         if(clientId === currentClientId) return
         const clientProjects = projects.filter(p => p.clientId === clientId)
-        const first = clientProjects[0]
+        // 進行中の案件を優先し、なければ完了した案件を選ぶ
+        const first = clientProjects.find(p => !p.isCompleted) ?? clientProjects[0]
         if(!first) return
         handleProjectChange(segmentId,first.id)
     }

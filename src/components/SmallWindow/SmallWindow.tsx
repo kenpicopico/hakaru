@@ -30,8 +30,17 @@ export function SmallWindow({onExpand}:SmallWindowProps){
     //選択中のクライアントのID（state にせず、レンダー中に計算する）
     const filterClientId = manualClientId ?? selectedProject?.clientId ?? 1
 
+    // 小窓には進行中の案件だけを出す
+    const activeProjects = projects.filter((project) => !project.isCompleted)
+
     //クライアントに紐づく案件の配列
-    const filteredProjects = projects.filter((project) => project.clientId === filterClientId)
+    const filteredProjects = activeProjects.filter((project) => project.clientId === filterClientId)
+
+    // すべての案件が完了したクライアントは出さない（案件が1つもないクライアントは出す）
+    const visibleClients = clients.filter((client) => (
+        activeProjects.some((project) => project.clientId === client.id) ||
+        !projects.some((project) => project.clientId === client.id)
+    ))
 
     const handleToggleClient = (e:React.MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation()
@@ -69,12 +78,12 @@ export function SmallWindow({onExpand}:SmallWindowProps){
                     </button>
 
                     <ul className="c-select__options">
-                        {clients.map((client) => (
+                        {visibleClients.map((client) => (
                             <li 
                                 key={client.id} 
                                 className={`c-select__option-item ${ client.id === filterClientId ? 'is-selected' : ''}`} 
                                 onClick={() => {
-                                    const firstProject = projects.find((project) => project.clientId === client.id)
+                                    const firstProject = activeProjects.find((project) => project.clientId === client.id)
                                     if(firstProject){
                                         // 案件を選べば、クライアントは案件から自動で決まる
                                         setManualClientId(null)
