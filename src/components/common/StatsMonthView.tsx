@@ -20,6 +20,8 @@ export function StatsMonthView({year,month} : StatsMonthViewProps){
     const periodSegments = segments.filter(s => s.startTime >= period.start && s.startTime < period.end)
     const { clientBreakdown } = useClientBreakdown(periodSegments)
     const [ pickupDate, setPickupDate ] = useState<Date | null>(null)
+    // クライアントの合計から外す案件のID（最初は空＝すべてチェックあり）
+    const [ excludedProjectIds, setExcludedProjectIds ] = useState<number[]>([])
     const dailyDatas = getMonthDates(periodSegments,year,month)
     const now = new Date()
     const today = now.setHours(0,0,0,0)
@@ -31,6 +33,10 @@ export function StatsMonthView({year,month} : StatsMonthViewProps){
     const totalLength = dailyDatas.length + startEmptyDays
     const endEmptyDays = (7 - (totalLength % 7)) % 7
     const endEmptyArray = Array(endEmptyDays).fill(null)
+
+    const handleCheckProject = (id:number, checked:boolean) => {
+        setExcludedProjectIds(prev => checked ? prev.filter(excludedId => excludedId !== id) : [...prev, id])
+    }
 
     //日毎のモーダル内作業時間表示
     const pickupData = pickupDate === null ? undefined : dailyDatas.find(d => d.date === pickupDate.getDate())
@@ -46,14 +52,17 @@ export function StatsMonthView({year,month} : StatsMonthViewProps){
             )}
             {clientBreakdown.map(cb => {
                 const clientName = clients.find(c => c.id === cb.clientId)?.name
-                const projectIds = projects.filter(p => p.clientId === cb.clientId).map(p => p.id)
-                const projectSegments = periodSegments.filter(s => projectIds.includes(s.projectId))
-                const { workDays } = summarizeSegments(projectSegments)
-                const clientAverage = formatHoursMinutes(cb.totalSeconds / workDays)
+                // クライアントの行は、チェックが入っている案件だけで集計する
+                const checkedProjects = cb.projects.filter(p => !excludedProjectIds.includes(p.projectId))
+                const checkedIds = checkedProjects.map(p => p.projectId)
+                const clientTotalSeconds = checkedProjects.reduce((sum,p) => sum + p.totalSeconds, 0)
+                const { workDays } = summarizeSegments(periodSegments.filter(s => checkedIds.includes(s.projectId)))
+                const clientAverage = formatHoursMinutes(workDays === 0 ? 0 : clientTotalSeconds / workDays)
                 return (
                     <div key={cb.clientId} className="p-stats__inner">
                         <div className="p-stats__client">
                             <ul className="p-stats__client-head">
+                                <li className="check"></li>
                                 <li className="name"></li>
                                 <li className="total">合計時間</li>
                                 <li className="days">稼働日数</li>
@@ -61,11 +70,12 @@ export function StatsMonthView({year,month} : StatsMonthViewProps){
                             </ul>
                             <ul className="p-stats__client-data">
                                 <li className="p-stats__client-item client-data">
+                                    <div className="check"></div>
                                     <div className="name">
                                         <span className="color" style={{background : `${cb.clientColor}`}}></span>
                                         <span className="title">{clientName}</span>
                                     </div>
-                                    <div className="total">{formatHoursMinutes(cb.totalSeconds)}</div>
+                                    <div className="total">{formatHoursMinutes(clientTotalSeconds)}</div>
                                     <div className="days">{workDays}</div>
                                     <div className="average">{clientAverage}</div>
                                 </li>
@@ -73,9 +83,18 @@ export function StatsMonthView({year,month} : StatsMonthViewProps){
                                     const projectName = projects.find(project => project.id ===p.projectId )?.name
                                     const projectSegments = periodSegments.filter(s => s.projectId === p.projectId)
                                     const { workDays } = summarizeSegments(projectSegments)
+                                    const isChecked = checkedIds.includes(p.projectId)
                                     const projectAverage = formatHoursMinutes(p.totalSeconds / workDays)
                                     return (
-                                        <li key={p.projectId} className="p-stats__client-item project-data">
+                                        <li key={p.projectId} className={`p-stats__client-item project-data ${ isChecked ? '' : 'is-excluded'}`}>
+                                            <label className="check">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`${projectName}を合計に含める`}
+                                                    checked={isChecked}
+                                                    onChange={(e) => handleCheckProject(p.projectId,e.target.checked)}
+                                                />
+                                            </label>
                                             <div className="name">
                                                 <span className="color" style={{background : `${p.projectColor}`}}></span>
                                                 <span className="title">{projectName}</span>

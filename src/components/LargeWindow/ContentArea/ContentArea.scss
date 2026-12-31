@@ -872,8 +872,41 @@
     &__client{
         width: 90%;
         margin: 0 auto;
+        .check{
+            width: 5%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            input{
+                width: 16px;
+                height: 16px;
+                margin: 0;
+                appearance: none;
+                position: relative;
+                border: 1px solid $unselected-gray;
+                border-radius: 3px;
+                cursor: pointer;
+                &:checked{
+                    background: $content-text;
+                    border-color: $content-text;
+                    // チェックマーク（右と下の枠線だけの四角を傾けて描く）
+                    &::after{
+                        content: "";
+                        width: 6px;
+                        height: 10px;
+                        position: absolute;
+                        top: 1px;
+                        left: 4px;
+                        box-sizing: border-box;
+                        border: solid $content-main-bg;
+                        border-width: 0 2px 2px 0;
+                        transform: rotate(45deg);
+                    }
+                }
+            }
+        }
         .name{
-            width: 45.4%;
+            width: 40.4%;
             text-align: center;
         }
         .total{
@@ -945,6 +978,12 @@
                 }
             }
             &.project-data{
+                // 合計に含めない案件は薄くする
+                &.is-excluded{
+                    .name,.total,.days,.average{
+                        opacity: 0.4;
+                    }
+                }
                 .name{
                     padding-left: 8.6%;
                     .color{
